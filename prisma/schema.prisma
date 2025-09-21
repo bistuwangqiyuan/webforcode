@@ -1,0 +1,359 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  role          UserRole  @default(USER)
+  status        UserStatus @default(ACTIVE)
+  preferences   Json?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+  projects ProjectMember[]
+  createdProjects Project[] @relation("ProjectCreator")
+  codeGenerations CodeGeneration[]
+  deployments Deployment[]
+  notifications Notification[]
+  feedbacks Feedback[]
+  chatMessages ChatMessage[]
+  chatRooms ChatRoomMember[]
+
+  @@map("users")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Project {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  repository  String?
+  language    String
+  framework   String?
+  status      ProjectStatus @default(ACTIVE)
+  visibility  Visibility   @default(PRIVATE)
+  settings    Json?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  creatorId   String
+
+  creator User @relation("ProjectCreator", fields: [creatorId], references: [id])
+  members ProjectMember[]
+  files   ProjectFile[]
+  branches Branch[]
+  deployments Deployment[]
+  chatRooms ChatRoom[]
+  invitations ProjectInvitation[]
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String        @id @default(cuid())
+  projectId String
+  userId    String
+  role      ProjectRole   @default(DEVELOPER)
+  joinedAt  DateTime      @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@map("project_members")
+}
+
+model ProjectFile {
+  id        String   @id @default(cuid())
+  projectId String
+  path      String
+  content   String?  @db.Text
+  language  String?
+  size      Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, path])
+  @@map("project_files")
+}
+
+model Branch {
+  id        String      @id @default(cuid())
+  name      String
+  projectId String
+  isDefault Boolean     @default(false)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+  @@map("branches")
+}
+
+model CodeGeneration {
+  id          String   @id @default(cuid())
+  userId      String
+  projectId   String?
+  prompt      String   @db.Text
+  generatedCode String @db.Text
+  language    String
+  framework   String?
+  status      GenerationStatus @default(COMPLETED)
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("code_generations")
+}
+
+model Deployment {
+  id          String        @id @default(cuid())
+  projectId   String
+  userId      String
+  branch      String
+  status      DeploymentStatus @default(PENDING)
+  environment String
+  url         String?
+  logs        String?       @db.Text
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@map("deployments")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String           @db.Text
+  read      Boolean          @default(false)
+  data      Json?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+model Feedback {
+  id        String      @id @default(cuid())
+  userId    String
+  type      FeedbackType
+  subject   String
+  message   String      @db.Text
+  status    FeedbackStatus @default(OPEN)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("feedbacks")
+}
+
+model ChatRoom {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  type      ChatRoomType @default(GENERAL)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  members ChatRoomMember[]
+  messages ChatMessage[]
+
+  @@map("chat_rooms")
+}
+
+model ChatRoomMember {
+  id        String   @id @default(cuid())
+  chatRoomId String
+  userId    String
+  joinedAt  DateTime @default(now())
+
+  chatRoom ChatRoom @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([chatRoomId, userId])
+  @@map("chat_room_members")
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  chatRoomId String
+  userId    String
+  content   String   @db.Text
+  type      MessageType @default(TEXT)
+  createdAt DateTime @default(now())
+
+  chatRoom ChatRoom @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@map("chat_messages")
+}
+
+model ProjectInvitation {
+  id        String      @id @default(cuid())
+  projectId String
+  email     String
+  role      ProjectRole @default(DEVELOPER)
+  status    InvitationStatus @default(PENDING)
+  token     String      @unique
+  expiresAt DateTime
+  createdAt DateTime    @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, email])
+  @@map("project_invitations")
+}
+
+// Enums
+enum UserRole {
+  USER
+  ADMIN
+  PROJECT_MANAGER
+  GUEST
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
+}
+
+enum Visibility {
+  PRIVATE
+  PUBLIC
+  UNLISTED
+}
+
+enum ProjectRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  VIEWER
+}
+
+enum GenerationStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum DeploymentStatus {
+  PENDING
+  BUILDING
+  DEPLOYING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum NotificationType {
+  PROJECT_UPDATE
+  DEPLOYMENT_STATUS
+  CODE_REVIEW
+  INVITATION
+  SYSTEM
+}
+
+enum FeedbackType {
+  BUG_REPORT
+  FEATURE_REQUEST
+  GENERAL
+}
+
+enum FeedbackStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum ChatRoomType {
+  GENERAL
+  DEVELOPMENT
+  DEPLOYMENT
+  REVIEW
+}
+
+enum MessageType {
+  TEXT
+  CODE
+  FILE
+  SYSTEM
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+

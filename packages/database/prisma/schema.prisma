@@ -1,0 +1,332 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  PROJECT_LEAD
+  GUEST
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
+}
+
+enum ProjectVisibility {
+  PUBLIC
+  PRIVATE
+  ORGANIZATION
+}
+
+enum FileType {
+  FILE
+  DIRECTORY
+}
+
+enum DeploymentStatus {
+  PENDING
+  BUILDING
+  DEPLOYING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+enum NotificationType {
+  PROJECT_INVITE
+  CODE_REVIEW
+  DEPLOYMENT_STATUS
+  SYSTEM_UPDATE
+  COMMENT_MENTION
+}
+
+enum AIRequestType {
+  CODE_GENERATION
+  CODE_REVIEW
+  BUG_FIX
+  OPTIMIZATION
+  TEST_GENERATION
+  DOCUMENTATION
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  username      String?  @unique
+  name          String?
+  avatar        String?
+  bio           String?
+  role          UserRole @default(USER)
+  isActive      Boolean  @default(true)
+  isEmailVerified Boolean @default(false)
+  emailVerificationToken String?
+  passwordResetToken String?
+  passwordResetExpires DateTime?
+  twoFactorEnabled Boolean @default(false)
+  twoFactorSecret String?
+  lastLoginAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  ownedProjects     Project[]     @relation("ProjectOwner")
+  projectMembers    ProjectMember[]
+  sentInvitations   ProjectInvitation[] @relation("InvitationSender")
+  receivedInvitations ProjectInvitation[] @relation("InvitationReceiver")
+  comments          Comment[]
+  codeReviews       CodeReview[]
+  deployments       Deployment[]
+  notifications     Notification[]
+  aiRequests        AIRequest[]
+  sessions          Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model Project {
+  id          String            @id @default(cuid())
+  name        String
+  description String?
+  visibility  ProjectVisibility @default(PRIVATE)
+  status      ProjectStatus     @default(ACTIVE)
+  language    String?
+  framework   String?
+  repository  String?
+  ownerId     String
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  // Relations
+  owner         User             @relation("ProjectOwner", fields: [ownerId], references: [id])
+  members       ProjectMember[]
+  files         ProjectFile[]
+  branches      Branch[]
+  commits       Commit[]
+  deployments   Deployment[]
+  invitations   ProjectInvitation[]
+  comments      Comment[]
+  codeReviews   CodeReview[]
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      String   @default("member") // member, admin, viewer
+  joinedAt  DateTime @default(now())
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@map("project_members")
+}
+
+model ProjectInvitation {
+  id        String   @id @default(cuid())
+  projectId String
+  senderId  String
+  receiverId String?
+  email     String
+  role      String   @default("member")
+  token     String   @unique
+  expiresAt DateTime
+  acceptedAt DateTime?
+  createdAt DateTime @default(now())
+
+  // Relations
+  project  Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sender   User    @relation("InvitationSender", fields: [senderId], references: [id])
+  receiver User?   @relation("InvitationReceiver", fields: [receiverId], references: [id])
+
+  @@map("project_invitations")
+}
+
+model ProjectFile {
+  id        String   @id @default(cuid())
+  projectId String
+  parentId  String?
+  name      String
+  path      String
+  type      FileType @default(FILE)
+  content   String?
+  size      Int?
+  language  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  project  Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent   ProjectFile? @relation("FileHierarchy", fields: [parentId], references: [id])
+  children ProjectFile[] @relation("FileHierarchy")
+  commits  CommitFile[]
+
+  @@unique([projectId, path])
+  @@map("project_files")
+}
+
+model Branch {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  commits Commit[]
+
+  @@unique([projectId, name])
+  @@map("branches")
+}
+
+model Commit {
+  id        String   @id @default(cuid())
+  projectId String
+  branchId  String
+  authorId  String
+  message   String
+  hash      String   @unique
+  createdAt DateTime @default(now())
+
+  // Relations
+  project Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch  Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  author  User        @relation(fields: [authorId], references: [id])
+  files   CommitFile[]
+
+  @@map("commits")
+}
+
+model CommitFile {
+  id       String      @id @default(cuid())
+  commitId String
+  fileId   String
+  action   String      // add, modify, delete
+  diff     String?
+
+  // Relations
+  commit Commit      @relation(fields: [commitId], references: [id], onDelete: Cascade)
+  file   ProjectFile @relation(fields: [fileId], references: [id])
+
+  @@unique([commitId, fileId])
+  @@map("commit_files")
+}
+
+model Deployment {
+  id          String           @id @default(cuid())
+  projectId   String
+  userId      String
+  branch      String
+  commitHash  String
+  status      DeploymentStatus @default(PENDING)
+  environment String           @default("production")
+  url         String?
+  logs        String?
+  startedAt   DateTime         @default(now())
+  completedAt DateTime?
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@map("deployments")
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  fileId    String?
+  content   String
+  lineNumber Int?
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+  file    ProjectFile? @relation(fields: [fileId], references: [id])
+
+  @@map("comments")
+}
+
+model CodeReview {
+  id        String   @id @default(cuid())
+  projectId String
+  reviewerId String
+  status    String   @default("pending") // pending, approved, rejected
+  feedback  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  project  Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reviewer User    @relation(fields: [reviewerId], references: [id])
+
+  @@map("code_reviews")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  data      Json?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+model AIRequest {
+  id        String        @id @default(cuid())
+  userId    String
+  projectId String?
+  type      AIRequestType
+  prompt    String
+  response  String?
+  metadata  Json?
+  tokens    Int?
+  cost      Float?
+  createdAt DateTime      @default(now())
+
+  // Relations
+  user    User     @relation(fields: [userId], references: [id])
+  project Project? @relation(fields: [projectId], references: [id])
+
+  @@map("ai_requests")
+}
+
